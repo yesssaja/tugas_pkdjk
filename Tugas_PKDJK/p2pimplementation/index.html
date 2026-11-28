@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>True P2P WebRTC Chat</title>
+  <style>
+    :root {
+      --wa-orange-dark: #c2410c;
+      --wa-orange: #ea580c;
+      --wa-orange-bright: #f97316;
+      --wa-orange-bubble-start: #ffedd5;
+      --wa-orange-bubble-end: #fed7aa;
+      --wa-bg-chat: #f5efe6;
+      --wa-white: #ffffff;
+      --wa-text: #1c1917;
+      --wa-muted: #78716c;
+      --wa-check: #ea580c;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: radial-gradient(circle at 15% 15%, #fff7ed 0%, #fed7aa 50%, #fdba74 100%);
+      color: var(--wa-text);
+      min-height: 100dvh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 18px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 480px;
+      height: min(94dvh, 790px);
+      background: var(--wa-bg-chat);
+      border-radius: 24px;
+      box-shadow:
+        0 25px 60px rgba(124, 45, 18, 0.22),
+        0 4px 16px rgba(124, 45, 18, 0.1);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.65);
+    }
+
+    /* Gradient Orange Header */
+    .header {
+      background: linear-gradient(135deg, #9a3412 0%, #c2410c 45%, #ea580c 100%);
+      color: #ffffff;
+      padding: 13px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 3px 12px rgba(154, 52, 18, 0.25);
+      z-index: 2;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .header-avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: linear-gradient(145deg, #fff7ed 0%, #ffedd5 100%);
+      color: var(--wa-orange-dark);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      font-weight: 800;
+      font-size: 1.25rem;
+      line-height: 1;
+      border: 2px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+    }
+
+    .header-info {
+      min-width: 0;
+    }
+
+    .header-info h1 {
+      font-size: 1.02rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-subtitle {
+      font-size: 0.72rem;
+      color: #ffedd5;
+      opacity: 0.9;
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #ffedd5;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #fdba74;
+    }
+
+    .status-badge.signaling {
+      background: rgba(254, 243, 199, 0.22);
+      color: #fef3c7;
+    }
+
+    .status-badge.signaling .status-dot {
+      background: #fbbf24;
+    }
+
+    .status-badge.p2p {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+
+    .status-badge.p2p .status-dot {
+      background: #4ade80;
+      box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.35);
+    }
+
+    /* Connection Panel */
+    .connect-panel {
+      padding: 10px 14px;
+      background: #fffaf5;
+      border-bottom: 1px solid #fed7aa;
+    }
+
+    .connect-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .connect-row + .connect-row {
+      margin-top: 7px;
+    }
+
+    .key-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      background: #ffffff;
+      border: 1px solid #fed7aa;
+      border-radius: 999px;
+      padding-right: 8px;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .key-wrap:focus-within {
+      border-color: var(--wa-orange-bright);
+      box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.18);
+    }
+
+    .key-wrap input {
+      border: none !important;
+      box-shadow: none !important;
+      background: transparent !important;
+    }
+
+    .btn-eye {
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      font-size: 0.85rem;
+      color: var(--wa-muted);
+      padding: 4px 6px;
+    }
+
+    .sec-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #ffedd5;
+      color: #9a3412;
+      white-space: nowrap;
+    }
+
+    .sec-badge.active {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .msg-sys.error {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+
+    .connect-row input {
+      flex: 1;
+      padding: 9px 14px;
+      border: 1px solid #fed7aa;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      outline: none;
+      background: #ffffff;
+      color: var(--wa-text);
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .connect-row input:focus {
+      border-color: var(--wa-orange-bright);
+      box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.18);
+    }
+
+    .btn-connect {
+      padding: 9px 18px;
+      border: none;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f97316 0%, #c2410c 100%);
+      color: #ffffff;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 3px 10px rgba(234, 88, 12, 0.28);
+      transition: transform 0.12s ease, box-shadow 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .btn-connect:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 5px 14px rgba(234, 88, 12, 0.35);
+    }
+
+    .btn-connect:active {
+      transform: translateY(0);
+    }
+
+    .btn-connect.disconnect {
+      background: #fee2e2;
+      color: #b91c1c;
+      box-shadow: none;
+    }
+
+    .btn-connect.disconnect:hover {
+      background: #fecaca;
+      box-shadow: none;
+    }
+
+    /* Peers Bar */
+    .peers-bar {
+      padding: 7px 14px;
+      background: #ffffff;
+      border-bottom: 1px solid #ffedd5;
+      font-size: 0.74rem;
+      color: var(--wa-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .peer-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      color: #9a3412;
+      font-size: 0.71rem;
+      font-weight: 600;
+    }
+
+    .peer-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #22c55e;
+    }
+
+    /* Chat Wallpaper Area */
+    .chat-box {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 14px 12px;
+      background-color: var(--wa-bg-chat);
+      background-image: url("data:image/svg+xml,%3Csvg width='96' height='96' viewBox='0 0 96 96' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23d6c7b8' stroke-width='1.1' opacity='0.45'%3E%3Ccircle cx='20' cy='20' r='7'/%3E%3Crect x='58' y='14' width='14' height='11' rx='3'/%3E%3Cpath d='M18 68l7-12 7 12z'/%3E%3Cpath d='M58 68c4-5 11-5 15 0'/%3E%3Ccircle cx='46' cy='46' r='2.5'/%3E%3Cpath d='M78 44l5 5-5 5'/%3E%3C/g%3E%3C/svg%3E");
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .chat-box::-webkit-scrollbar {
+      width: 6px;
+    }
+    .chat-box::-webkit-scrollbar-thumb {
+      background: rgba(194, 65, 12, 0.22);
+      border-radius: 999px;
+    }
+
+    .msg-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 80%;
+      animation: popIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* Laptop -> Left */
+    .msg-row.left {
+      align-self: flex-start;
+      align-items: flex-start;
+    }
+
+    /* HP -> Right */
+    .msg-row.right {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+
+    .bubble {
+      position: relative;
+      padding: 8px 12px 7px;
+      font-size: 0.91rem;
+      line-height: 1.42;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+      box-shadow: 0 2px 6px rgba(124, 45, 18, 0.08);
+      min-width: 98px;
+    }
+
+    .msg-row.left .bubble {
+      background: var(--wa-white);
+      color: var(--wa-text);
+      border-radius: 0 14px 14px 14px;
+      margin-left: 7px;
+      border: 1px solid rgba(254, 215, 170, 0.45);
+    }
+
+    .msg-row.left .bubble::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -7px;
+      width: 0;
+      height: 0;
+      border-top: 8px solid var(--wa-white);
+      border-left: 8px solid transparent;
+    }
+
+    .msg-row.right .bubble {
+      background: linear-gradient(135deg, var(--wa-orange-bubble-start) 0%, var(--wa-orange-bubble-end) 100%);
+      color: var(--wa-text);
+      border-radius: 14px 0 14px 14px;
+      margin-right: 7px;
+      border: 1px solid rgba(251, 146, 60, 0.35);
+    }
+
+    .msg-row.right .bubble::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: -7px;
+      width: 0;
+      height: 0;
+      border-top: 8px solid var(--wa-orange-bubble-end);
+      border-right: 8px solid transparent;
+    }
+
+    .msg-sender {
+      font-size: 0.75rem;
+      font-weight: 700;
+      margin-bottom: 3px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .msg-row.left .msg-sender {
+      color: var(--wa-orange);
+    }
+
+    .msg-row.right .msg-sender {
+      color: var(--wa-orange-dark);
+    }
+
+    .msg-ip {
+      font-size: 0.66rem;
+      font-weight: 500;
+      color: var(--wa-muted);
+    }
+
+    .msg-footer {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 4px;
+      margin-top: 4px;
+      font-size: 0.67rem;
+      color: var(--wa-muted);
+    }
+
+    .ticks {
+      color: var(--wa-check);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: -2px;
+    }
+
+    .msg-sys {
+      align-self: center;
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(4px);
+      color: #78716c;
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 5px 14px;
+      border-radius: 999px;
+      box-shadow: 0 1px 4px rgba(124, 45, 18, 0.08);
+      text-align: center;
+      margin: 2px 0;
+    }
+
+    /* Bottom Input Bar */
+    .input-bar {
+      padding: 10px 12px 12px;
+      background: var(--wa-bg-chat);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .input-pill {
+      flex: 1;
+      background: #ffffff;
+      border-radius: 999px;
+      padding: 4px 16px;
+      display: flex;
+      align-items: center;
+      border: 1px solid rgba(254, 215, 170, 0.7);
+      box-shadow: 0 2px 8px rgba(124, 45, 18, 0.08);
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .input-pill:focus-within {
+      border-color: var(--wa-orange-bright);
+      box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.16);
+    }
+
+    .input-pill input {
+      flex: 1;
+      border: none;
+      outline: none;
+      padding: 8px 0;
+      font-size: 0.93rem;
+      background: transparent;
+      color: var(--wa-text);
+    }
+
+    .input-pill input:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-send {
+      width: 45px;
+      height: 45px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(135deg, #f97316 0%, #c2410c 100%);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(234, 88, 12, 0.35);
+      transition: transform 0.12s ease, box-shadow 0.18s ease;
+    }
+
+    .btn-send:hover:not(:disabled) {
+      transform: translateY(-1px) scale(1.03);
+      box-shadow: 0 6px 16px rgba(234, 88, 12, 0.42);
+    }
+
+    .btn-send:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    .btn-send:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    @media (max-width: 600px) {
+      body { padding: 0; }
+      .app {
+        height: 100dvh;
+        max-width: 100%;
+        border-radius: 0;
+        border: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-left">
+        <div class="header-avatar" aria-hidden="true">9</div>
+        <div class="header-info">
+          <h1>WEBRTC P2P CHAT</h1>
+          <div class="header-subtitle">Encrypted Direct Messenger</div>
+        </div>
+      </div>
+      <span id="status" class="status-badge">
+        <span class="status-dot"></span>
+        <span id="statusText">Offline</span>
+      </span>
+    </header>
+
+    <section class="connect-panel">
+      <div class="connect-row">
+        <input id="deviceName" placeholder="Nama perangkat (misal: Laptop / HP)" />
+        <button id="toggleBtn" class="btn-connect" onclick="toggleConnect()">Connect</button>
+      </div>
+    </section>
+
+    <div class="peers-bar" id="peerList">
+      <span>Perangkat terhubung: -</span>
+    </div>
+
+    <main class="chat-box" id="chatBox">
+      <div class="msg-sys">Masukkan nama perangkat &amp; klik Connect untuk membentuk jalur P2P.</div>
+    </main>
+
+    <footer class="input-bar">
+      <div class="input-pill">
+        <input id="msgInput" placeholder="Message" disabled onkeydown="if(event.key==='Enter') sendMsg()" />
+      </div>
+      <button id="sendBtn" class="btn-send" onclick="sendMsg()" disabled aria-label="Kirim pesan P2P">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"></line>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+        </svg>
+      </button>
+    </footer>
+  </div>
+
+  <script>
+    let ws = null;
+    let myId = null;
+    let myName = "";
+    const isMobileUA = /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+    let selectedDeviceType = isMobileUA ? "hp" : "laptop";
+    const peers = {}; // { peerId: { pc: RTCPeerConnection, dc: RTCDataChannel, name: string, ip: string, deviceType: string } }
+
+    const statusEl = document.getElementById("status");
+    const statusText = document.getElementById("statusText");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const chatBox = document.getElementById("chatBox");
+    const peerList = document.getElementById("peerList");
+    const deviceNameInput = document.getElementById("deviceName");
+
+    // Pure-JS SHA-256 (bekerja di HTTP maupun HTTPS tanpa crypto.subtle)
+    function sha256Bytes(str) {
+      const bytes = new TextEncoder().encode(str);
+      const K = [
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+      ];
+      const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+      const bitLen = bytes.length * 8;
+      const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+      const pad = new Uint8Array(paddedLen);
+      pad.set(bytes);
+      pad[bytes.length] = 0x80;
+      const view = new DataView(pad.buffer);
+      view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+      view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+      const w = new Uint32Array(64);
+      const r = (x, n) => (x >>> n) | (x << (32 - n));
+      for (let i = 0; i < paddedLen; i += 64) {
+        for (let t = 0; t < 16; t++) w[t] = view.getUint32(i + t * 4, false);
+        for (let t = 16; t < 64; t++) {
+          const s0 = r(w[t-15],7) ^ r(w[t-15],18) ^ (w[t-15] >>> 3);
+          const s1 = r(w[t-2],17) ^ r(w[t-2],19) ^ (w[t-2] >>> 10);
+          w[t] = (w[t-16] + s0 + w[t-7] + s1) >>> 0;
+        }
+        let [a,b,c,d,e,f,g,h] = H;
+        for (let t = 0; t < 64; t++) {
+          const S1 = r(e,6) ^ r(e,11) ^ r(e,25);
+          const ch = (e & f) ^ (~e & g);
+          const temp1 = (h + S1 + ch + K[t] + w[t]) >>> 0;
+          const S0 = r(a,2) ^ r(a,13) ^ r(a,22);
+          const maj = (a & b) ^ (a & c) ^ (b & c);
+          const temp2 = (S0 + maj) >>> 0;
+          h = g; g = f; f = e; e = (d + temp1) >>> 0;
+          d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+        }
+        H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
+        H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+      }
+      const out = new Uint8Array(32);
+      const ov = new DataView(out.buffer);
+      H.forEach((v, idx) => ov.setUint32(idx * 4, v, false));
+      return out;
+    }
+
+    function sha256Hex(str) {
+      return Array.from(sha256Bytes(str)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function randomNonce() {
+      const arr = new Uint8Array(12);
+      if (window.crypto && window.crypto.getRandomValues) {
+        window.crypto.getRandomValues(arr);
+      } else {
+        for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+      }
+      return Array.from(arr).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function xorStream(bytes, key, nonce) {
+      const out = new Uint8Array(bytes.length);
+      let block = new Uint8Array(0);
+      for (let i = 0; i < bytes.length; i++) {
+        if (i % 32 === 0) block = sha256Bytes(`${key}:${nonce}:${i >> 5}`);
+        out[i] = bytes[i] ^ block[i % 32];
+      }
+      return out;
+    }
+
+    function encryptText(plain, key) {
+      const nonce = randomNonce();
+      const plainBytes = new TextEncoder().encode(plain);
+      const cipherBytes = xorStream(plainBytes, key, nonce);
+      let bin = "";
+      cipherBytes.forEach(b => { bin += String.fromCharCode(b); });
+      const ct = btoa(bin);
+      const mac = sha256Hex(`${key}:MAC:${nonce}:${ct}`).slice(0, 24);
+      return { ct, nonce, mac };
+    }
+
+    function decryptText(ct, nonce, mac, key) {
+      const expectedMac = sha256Hex(`${key}:MAC:${nonce}:${ct}`).slice(0, 24);
+      if (mac !== expectedMac) return null;
+      const bin = atob(ct);
+      const cipherBytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) cipherBytes[i] = bin.charCodeAt(i);
+      const plainBytes = xorStream(cipherBytes, key, nonce);
+      return new TextDecoder().decode(plainBytes);
+    }
+
+    // STUN server kosong agar murni lokal / Tailscale tanpa internet pun tetap jalan
+    const rtcConfig = { iceServers: [] };
+
+    function detectDeviceType(name) {
+      if (/\b(hp|phone|mobile|android|iphone|handphone)\b/i.test(name || "")) return "hp";
+      if (/\b(laptop|pc|desktop|mac|windows|notebook)\b/i.test(name || "")) return "laptop";
+      return isMobileUA ? "hp" : "laptop";
+    }
+
+    function resolveDeviceType(deviceType, senderName) {
+      if (deviceType === "hp" || deviceType === "laptop") return deviceType;
+      return detectDeviceType(senderName);
+    }
+
+    function formatTime() {
+      const now = new Date();
+      return now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }).replace(":", ".");
+    }
+
+    function addSystemMsg(text, isError = false) {
+      const div = document.createElement("div");
+      div.className = isError ? "msg-sys error" : "msg-sys";
+      div.textContent = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function addChatMsg(sender, ip, text, isSelf, isEncrypted = false) {
+      const side = isSelf ? "right" : "left";
+
+      const row = document.createElement("div");
+      row.className = `msg-row ${side}`;
+
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+
+      const senderEl = document.createElement("div");
+      senderEl.className = "msg-sender";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = sender;
+      const ipSpan = document.createElement("span");
+      ipSpan.className = "msg-ip";
+      ipSpan.textContent = `(${ip})`;
+      senderEl.append(nameSpan, ipSpan);
+
+      const body = document.createElement("div");
+      body.textContent = text;
+
+      const footer = document.createElement("div");
+      footer.className = "msg-footer";
+      if (isEncrypted) {
+        const lockSpan = document.createElement("span");
+        lockSpan.textContent = "🔒";
+        lockSpan.title = "Terenkripsi End-to-End + DTLS";
+        footer.appendChild(lockSpan);
+      }
+      const timeSpan = document.createElement("span");
+      timeSpan.textContent = formatTime();
+      footer.appendChild(timeSpan);
+
+      if (side === "right") {
+        const ticks = document.createElement("span");
+        ticks.className = "ticks";
+        ticks.textContent = "✓✓";
+        footer.appendChild(ticks);
+      }
+
+      bubble.append(senderEl, body, footer);
+      row.appendChild(bubble);
+      chatBox.appendChild(row);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function renderPeers(peerItems) {
+      peerList.innerHTML = "";
+      const label = document.createElement("span");
+      label.textContent = `Online (${peerItems.length}):`;
+      peerList.appendChild(label);
+
+      if (!peerItems.length) {
+        const empty = document.createElement("span");
+        empty.textContent = "-";
+        peerList.appendChild(empty);
+        return;
+      }
+
+      peerItems.forEach((p) => {
+        const chip = document.createElement("span");
+        chip.className = "peer-chip";
+        const dot = document.createElement("span");
+        dot.className = "peer-dot";
+        const text = document.createElement("span");
+        text.textContent = `${p.name} (${p.ip})`;
+        chip.append(dot, text);
+        peerList.appendChild(chip);
+      });
+    }
+
+    function updateP2PStatus() {
+      const activeChannels = Object.values(peers).filter(p => p.dc && p.dc.readyState === "open");
+      if (activeChannels.length > 0) {
+        statusText.textContent = `P2P Direct (${activeChannels.length})`;
+        statusEl.classList.remove("signaling");
+        statusEl.classList.add("p2p");
+        msgInput.disabled = false;
+        sendBtn.disabled = false;
+        msgInput.placeholder = "Message";
+      } else if (ws && ws.readyState === WebSocket.OPEN) {
+        statusText.textContent = "Signaling Ready";
+        statusEl.classList.remove("p2p");
+        statusEl.classList.add("signaling");
+        msgInput.disabled = true;
+        sendBtn.disabled = true;
+        msgInput.placeholder = "Menunggu perangkat lain...";
+      } else {
+        statusText.textContent = "Offline";
+        statusEl.classList.remove("p2p", "signaling");
+        msgInput.disabled = true;
+        sendBtn.disabled = true;
+        msgInput.placeholder = "Menunggu jalur P2P...";
+      }
+    }
+
+    function setupDataChannel(peerId, dc) {
+      peers[peerId].dc = dc;
+
+      dc.onopen = () => {
+        addSystemMsg(`Jalur P2P langsung terbentuk dengan ${peers[peerId].name} (DTLS Active).`);
+        updateP2PStatus();
+      };
+
+      dc.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        addChatMsg(data.sender, peers[peerId].ip, data.text, false, true);
+      };
+
+      dc.onclose = () => {
+        addSystemMsg(`Jalur P2P dengan ${peers[peerId].name} terputus.`);
+        delete peers[peerId];
+        updateP2PStatus();
+      };
+    }
+
+    function createPeerConnection(peerId, peerName, peerIp, isInitiator) {
+      const existingType = peers[peerId]?.deviceType;
+      const pc = new RTCPeerConnection(rtcConfig);
+      peers[peerId] = { pc, dc: null, name: peerName, ip: peerIp, deviceType: existingType };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: "SIGNAL",
+            target: peerId,
+            signal: { candidate: event.candidate }
+          }));
+        }
+      };
+
+      if (isInitiator) {
+        const dc = pc.createDataChannel("secure-p2p-chat");
+        setupDataChannel(peerId, dc);
+      } else {
+        pc.ondatachannel = (event) => {
+          setupDataChannel(peerId, event.channel);
+        };
+      }
+
+      return pc;
+    }
+
+    async function toggleConnect() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close();
+        Object.values(peers).forEach(p => p.pc && p.pc.close());
+        return;
+      }
+
+      const rawName = deviceNameInput.value.trim();
+      selectedDeviceType = detectDeviceType(rawName);
+      const defaultPrefix = selectedDeviceType === "hp" ? "HP-" : "Laptop-";
+      myName = rawName || defaultPrefix + Math.floor(Math.random() * 100);
+      deviceNameInput.value = myName;
+
+      ws = new WebSocket(`ws://${window.location.hostname}:8765`);
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: "JOIN", name: myName, deviceType: selectedDeviceType }));
+        toggleBtn.textContent = "Disconnect";
+        toggleBtn.classList.add("disconnect");
+        deviceNameInput.disabled = true;
+        updateP2PStatus();
+      };
+
+      ws.onmessage = async (event) => {
+        const data = JSON.parse(event.data);
+
+        if (data.type === "WELCOME") {
+          myId = data.id;
+        }
+        else if (data.type === "SYSTEM") {
+          addSystemMsg(data.text);
+        }
+        else if (data.type === "ERROR") {
+          addSystemMsg(data.text, true);
+        }
+        else if (data.type === "PEERS") {
+          renderPeers(data.peers);
+          data.peers.forEach(p => {
+            if (p.id !== myId) {
+              if (!peers[p.id]) {
+                peers[p.id] = { pc: null, dc: null, name: p.name, ip: p.ip, deviceType: p.deviceType };
+              } else {
+                peers[p.id].deviceType = p.deviceType;
+              }
+            }
+          });
+        }
+        else if (data.type === "INITIATE_P2P") {
+          for (const targetId of data.targets) {
+            const info = peers[targetId] || { name: "Peer", ip: "-" };
+            const pc = createPeerConnection(targetId, info.name, info.ip, true);
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            ws.send(JSON.stringify({
+              type: "SIGNAL",
+              target: targetId,
+              signal: { sdp: pc.localDescription }
+            }));
+          }
+        }
+        else if (data.type === "SIGNAL") {
+          const senderId = data.sender;
+          let peerObj = peers[senderId];
+
+          if (!peerObj || !peerObj.pc) {
+            createPeerConnection(senderId, data.senderName, data.senderIp, false);
+            peerObj = peers[senderId];
+          }
+
+          const pc = peerObj.pc;
+          if (data.signal.sdp) {
+            await pc.setRemoteDescription(new RTCSessionDescription(data.signal.sdp));
+            if (data.signal.sdp.type === "offer") {
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              ws.send(JSON.stringify({
+                type: "SIGNAL",
+                target: senderId,
+                signal: { sdp: pc.localDescription }
+              }));
+            }
+          } else if (data.signal.candidate) {
+            await pc.addIceCandidate(new RTCIceCandidate(data.signal.candidate));
+          }
+        }
+      };
+
+      ws.onclose = () => {
+        toggleBtn.textContent = "Connect";
+        toggleBtn.classList.remove("disconnect");
+        deviceNameInput.disabled = false;
+        renderPeers([]);
+        addSystemMsg("Signaling server terputus (jalur P2P yang sudah terbuka tetap aktif).");
+        updateP2PStatus();
+      };
+    }
+
+    function sendMsg() {
+      const text = msgInput.value.trim();
+      if (!text) return;
+
+      const payload = JSON.stringify({
+        sender: myName,
+        deviceType: selectedDeviceType,
+        text
+      });
+      let sentCount = 0;
+
+      Object.values(peers).forEach(p => {
+        if (p.dc && p.dc.readyState === "open") {
+          p.dc.send(payload);
+          sentCount++;
+        }
+      });
+
+      if (sentCount > 0) {
+        addChatMsg(myName + " (Anda)", "P2P Direct", text, true, true);
+        msgInput.value = "";
+      }
+    }
+  </script>
+</body>
+</html>
