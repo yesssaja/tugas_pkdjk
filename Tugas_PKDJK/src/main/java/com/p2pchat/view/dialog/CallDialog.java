@@ -9,10 +9,12 @@ import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
-import java.util.function.Consumer;
+import java.util.Base64;
 
 /**
  * Dialog Panggilan Telfon (Voice Call) & Video Call (VC) E2EE untuk ZYNC.
+ * Secara default VC mengambil video langsung dari Webcam (bukan layar),
+ * dengan opsi manual "Bagikan Layar" jika pengguna ingin menampilkan layar.
  */
 public class CallDialog extends JDialog {
 
@@ -28,14 +30,17 @@ public class CallDialog extends JDialog {
     private final JLabel statusLabel;
     private final JLabel remoteVideoLabel;
     private final JLabel localPreviewLabel;
+    private final JLabel sourceStatusLabel;
     private final UiTheme.OutlineButton muteBtn;
     private final UiTheme.OutlineButton camToggleBtn;
-    private final JCheckBox webcamCheck;
+    private final JCheckBox screenShareCheck;
 
     private boolean muted = false;
-    private boolean camEnabled = true;
+    private volatile boolean camEnabled = true;
+    private volatile boolean screenShareMode = false;
     private volatile boolean callConnected = false;
     private volatile boolean running = true;
+    private volatile CameraService.WebcamStream activeWebcamStream;
     private int elapsedSeconds = 0;
     private javax.swing.Timer durationTimer;
     private Thread videoThread;
@@ -45,7 +50,7 @@ public class CallDialog extends JDialog {
         this.isVideoCall = isVideoCall;
         this.actions = actions;
 
-        setSize(isVideoCall ? 540 : 340, isVideoCall ? 430 : 280);
+        setSize(isVideoCall ? 560 : 340, isVideoCall ? 445 : 280);
         setLocationRelativeTo(owner);
         setResizable(false);
         setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
@@ -89,26 +94,54 @@ public class CallDialog extends JDialog {
             pipBar.setOpaque(false);
             pipBar.setBorder(new EmptyBorder(6, 10, 6, 10));
 
-            webcamCheck = new JCheckBox("Pakai Webcam (fallback Layar)", false);
-            webcamCheck.setOpaque(false);
-            webcamCheck.setForeground(UiTheme.DARK_MUTED);
-            webcamCheck.setFont(UiTheme.FONT_SMALL);
+            JPanel sourceInfoCol = new JPanel();
+            sourceInfoCol.setOpaque(false);
+            sourceInfoCol.setLayout(new BoxLayout(sourceInfoCol, BoxLayout.Y_AXIS));
 
-            localPreviewLabel = new JLabel("Preview Anda", SwingConstants.CENTER);
-            localPreviewLabel.setPreferredSize(new Dimension(110, 68));
+            sourceStatusLabel = new JLabel("Sumber: Menyiapkan Webcam...");
+            sourceStatusLabel.setForeground(UiTheme.ACCENT_CYAN);
+            sourceStatusLabel.setFont(UiTheme.FONT_SMALL_BOLD);
+            sourceStatusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            screenShareCheck = new JCheckBox("Bagikan Layar", false);
+            screenShareCheck.setOpaque(false);
+            screenShareCheck.setForeground(UiTheme.DARK_MUTED);
+            screenShareCheck.setFont(UiTheme.FONT_SMALL);
+            screenShareCheck.setAlignmentX(Component.LEFT_ALIGNMENT);
+            screenShareCheck.addActionListener(e -> {
+                screenShareMode = screenShareCheck.isSelected();
+                if (screenShareMode) {
+                    closeActiveWebcamStream();
+                    if (camEnabled) {
+                        updateSourceStatus("Sumber: Bagikan Layar", UiTheme.ACCENT_CYAN);
+                    }
+                } else if (camEnabled) {
+                    updateSourceStatus("Sumber: Menyiapkan Webcam...", UiTheme.ACCENT_CYAN);
+                }
+            });
+
+            sourceInfoCol.add(Box.createVerticalGlue());
+            sourceInfoCol.add(sourceStatusLabel);
+            sourceInfoCol.add(Box.createVerticalStrut(4));
+            sourceInfoCol.add(screenShareCheck);
+            sourceInfoCol.add(Box.createVerticalGlue());
+
+            localPreviewLabel = new JLabel("Kamera...", SwingConstants.CENTER);
+            localPreviewLabel.setPreferredSize(new Dimension(112, 70));
             localPreviewLabel.setOpaque(true);
             localPreviewLabel.setBackground(UiTheme.DARK_FIELD);
             localPreviewLabel.setForeground(UiTheme.DARK_MUTED);
             localPreviewLabel.setFont(new Font("Segoe UI", Font.PLAIN, 10));
             localPreviewLabel.setBorder(BorderFactory.createLineBorder(UiTheme.DARK_CARD_BORDER));
 
-            pipBar.add(webcamCheck, BorderLayout.WEST);
+            pipBar.add(sourceInfoCol, BorderLayout.CENTER);
             pipBar.add(localPreviewLabel, BorderLayout.EAST);
             mediaBox.add(pipBar, BorderLayout.SOUTH);
         } else {
             remoteVideoLabel = null;
             localPreviewLabel = null;
-            webcamCheck = null;
+            sourceStatusLabel = null;
+            screenShareCheck = null;
 
             JPanel voiceCenter = new JPanel();
             voiceCenter.setOpaque(false);
@@ -150,6 +183,16 @@ public class CallDialog extends JDialog {
             camToggleBtn.addActionListener(e -> {
                 camEnabled = !camEnabled;
                 camToggleBtn.setText(camEnabled ? "Matikan Kamera" : "Nyalakan Kamera");
+                if (!camEnabled) {
+                    closeActiveWebcamStream();
+                    resetLocalPreview("Kamera Off");
+                    updateSourceStatus("Kamera dimatikan", UiTheme.DARK_MUTED);
+                } else {
+                    updateSourceStatus(
+                            screenShareMode ? "Sumber: Bagikan Layar" : "Sumber: Menyiapkan Webcam...",
+                            UiTheme.ACCENT_CYAN
+                    );
+                }
             });
             controls.add(camToggleBtn);
         } else {
@@ -193,31 +236,116 @@ public class CallDialog extends JDialog {
         videoThread = new Thread(() -> {
             while (running && callConnected) {
                 try {
-                    if (camEnabled) {
-                        boolean useCam = webcamCheck != null && webcamCheck.isSelected();
-                        BufferedImage frame = CameraService.captureBestFrame(useCam);
+                    if (!camEnabled) {
+                        closeActiveWebcamStream();
+                        Thread.sleep(150);
+                        continue;
+                    }
+
+                    if (screenShareMode) {
+                        closeActiveWebcamStream();
+                        BufferedImage frame = CameraService.captureScreenFrame();
                         if (frame != null) {
-                            String b64 = CameraService.toJpegBase64(frame, 300);
+                            String b64 = CameraService.toJpegBase64(frame, 320);
                             if (!b64.isEmpty()) {
                                 actions.onSendVideoFrame(b64);
                             }
-                            Image thumb = frame.getScaledInstance(108, 66, Image.SCALE_FAST);
-                            SwingUtilities.invokeLater(() -> {
-                                if (localPreviewLabel != null) {
-                                    localPreviewLabel.setText("");
-                                    localPreviewLabel.setIcon(new ImageIcon(thumb));
-                                }
-                            });
+                            updateLocalPreviewImage(frame);
+                            updateSourceStatus("Sumber: Bagikan Layar", UiTheme.ACCENT_CYAN);
+                        }
+                        Thread.sleep(320);
+                    } else {
+                        CameraService.WebcamStream stream = activeWebcamStream;
+                        if (stream == null || !stream.isAlive()) {
+                            updateSourceStatus("Sumber: Membuka Webcam...", UiTheme.ACCENT_CYAN);
+                            stream = CameraService.openWebcamStream(320, 8, 65);
+                            activeWebcamStream = stream;
+                        }
+
+                        byte[] jpegBytes = stream.readNextJpegFrame();
+                        if (jpegBytes != null && jpegBytes.length > 0) {
+                            String b64 = Base64.getEncoder().encodeToString(jpegBytes);
+                            actions.onSendVideoFrame(b64);
+                            updateLocalPreviewBytes(jpegBytes);
+                            String dev = stream.getDeviceName();
+                            updateSourceStatus(
+                                    dev != null && !dev.isEmpty() ? "Webcam: " + dev : "Sumber: Webcam aktif",
+                                    UiTheme.ONLINE_GREEN
+                            );
+                        } else {
+                            String err = stream.getLastError();
+                            closeActiveWebcamStream();
+                            if (camEnabled && !screenShareMode && running && callConnected) {
+                                String statusMsg = (err != null && !err.isEmpty())
+                                        ? shortenStatus("Webcam gagal: " + err)
+                                        : "Webcam tidak tersedia — cek izin/kamera";
+                                updateSourceStatus(statusMsg, new Color(0xFC, 0xA5, 0xA5));
+                                resetLocalPreview("Kamera Off");
+                                Thread.sleep(2000);
+                            }
                         }
                     }
-                    Thread.sleep(320);
                 } catch (InterruptedException e) {
                     break;
-                } catch (Exception ignored) {}
+                } catch (Exception e) {
+                    closeActiveWebcamStream();
+                    if (camEnabled && !screenShareMode && running && callConnected) {
+                        updateSourceStatus("Webcam tidak tersedia — cek izin/kamera", new Color(0xFC, 0xA5, 0xA5));
+                        resetLocalPreview("Kamera Off");
+                        try {
+                            Thread.sleep(2000);
+                        } catch (InterruptedException ie) {
+                            break;
+                        }
+                    }
+                }
             }
+            closeActiveWebcamStream();
         }, "ZYNC-VideoCallLoop");
         videoThread.setDaemon(true);
         videoThread.start();
+    }
+
+    private void closeActiveWebcamStream() {
+        CameraService.WebcamStream stream = activeWebcamStream;
+        activeWebcamStream = null;
+        if (stream != null) {
+            stream.close();
+        }
+    }
+
+    private void updateSourceStatus(String text, Color color) {
+        if (sourceStatusLabel == null) return;
+        SwingUtilities.invokeLater(() -> {
+            sourceStatusLabel.setText(text);
+            sourceStatusLabel.setForeground(color);
+        });
+    }
+
+    private void resetLocalPreview(String placeholder) {
+        if (localPreviewLabel == null) return;
+        SwingUtilities.invokeLater(() -> {
+            localPreviewLabel.setIcon(null);
+            localPreviewLabel.setText(placeholder);
+        });
+    }
+
+    private void updateLocalPreviewBytes(byte[] jpegBytes) {
+        if (localPreviewLabel == null || jpegBytes == null) return;
+        ImageIcon icon = new ImageIcon(jpegBytes);
+        updateLocalPreviewImage(icon.getImage());
+    }
+
+    private void updateLocalPreviewImage(Image img) {
+        if (localPreviewLabel == null || img == null) return;
+        ImageIcon fitted = scaleFit(img, 108, 66);
+        if (fitted == null) return;
+        SwingUtilities.invokeLater(() -> {
+            if (localPreviewLabel != null) {
+                localPreviewLabel.setText("");
+                localPreviewLabel.setIcon(fitted);
+            }
+        });
     }
 
     public void updateRemoteVideo(byte[] jpegBytes) {
@@ -225,19 +353,40 @@ public class CallDialog extends JDialog {
         SwingUtilities.invokeLater(() -> {
             try {
                 ImageIcon icon = new ImageIcon(jpegBytes);
-                int w = Math.max(240, remoteVideoLabel.getWidth());
-                int h = Math.max(160, remoteVideoLabel.getHeight());
-                Image scaled = icon.getImage().getScaledInstance(w - 16, h - 12, Image.SCALE_FAST);
-                remoteVideoLabel.setText("");
-                remoteVideoLabel.setIcon(new ImageIcon(scaled));
+                int maxW = Math.max(240, remoteVideoLabel.getWidth() - 16);
+                int maxH = Math.max(160, remoteVideoLabel.getHeight() - 12);
+                ImageIcon fitted = scaleFit(icon.getImage(), maxW, maxH);
+                if (fitted != null) {
+                    remoteVideoLabel.setText("");
+                    remoteVideoLabel.setIcon(fitted);
+                }
             } catch (Exception ignored) {}
         });
+    }
+
+    private static ImageIcon scaleFit(Image img, int maxW, int maxH) {
+        if (img == null || maxW <= 0 || maxH <= 0) return null;
+        int iw = img.getWidth(null);
+        int ih = img.getHeight(null);
+        if (iw <= 0 || ih <= 0) {
+            return new ImageIcon(img.getScaledInstance(maxW, maxH, Image.SCALE_FAST));
+        }
+        double scale = Math.min((double) maxW / iw, (double) maxH / ih);
+        int dw = Math.max(1, (int) Math.round(iw * scale));
+        int dh = Math.max(1, (int) Math.round(ih * scale));
+        return new ImageIcon(img.getScaledInstance(dw, dh, Image.SCALE_FAST));
+    }
+
+    private static String shortenStatus(String msg) {
+        if (msg == null) return "";
+        return msg.length() > 52 ? msg.substring(0, 49) + "..." : msg;
     }
 
     public void endAndClose(boolean notifyRemote) {
         running = false;
         callConnected = false;
         if (durationTimer != null) durationTimer.stop();
+        closeActiveWebcamStream();
         if (videoThread != null) videoThread.interrupt();
         if (notifyRemote && actions != null) {
             actions.onEndCall();

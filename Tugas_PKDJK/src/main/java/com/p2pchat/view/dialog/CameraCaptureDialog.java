@@ -113,10 +113,19 @@ public class CameraCaptureDialog extends JDialog {
             if (tryWebcam) {
                 img = CameraService.captureWebcamFrame();
                 if (img != null) {
-                    sourceUsed = "Foto diambil dari Webcam.";
+                    String dev = CameraService.getLastDeviceName();
+                    sourceUsed = (dev != null && !dev.isEmpty())
+                            ? "Foto diambil dari Webcam (" + dev + ")."
+                            : "Foto diambil dari Webcam.";
                 } else {
+                    String err = CameraService.getLastError();
                     img = CameraService.captureScreenFrame();
-                    sourceUsed = "Webcam tidak tersedia/dipakai — menggunakan Tangkap Layar.";
+                    if (err != null && !err.isEmpty()) {
+                        String shortErr = err.length() > 55 ? err.substring(0, 52) + "..." : err;
+                        sourceUsed = "Webcam gagal (" + shortErr + ") — memakai Layar.";
+                    } else {
+                        sourceUsed = "Webcam tidak tersedia/dipakai — menggunakan Tangkap Layar.";
+                    }
                 }
             } else {
                 img = CameraService.captureScreenFrame();
@@ -128,7 +137,10 @@ public class CameraCaptureDialog extends JDialog {
             SwingUtilities.invokeLater(() -> {
                 capturedImage = finalImg;
                 if (finalImg != null) {
-                    Image scaled = finalImg.getScaledInstance(360, 225, Image.SCALE_SMOOTH);
+                    double scale = Math.min(360.0 / finalImg.getWidth(), 225.0 / finalImg.getHeight());
+                    int dw = Math.max(1, (int) Math.round(finalImg.getWidth() * scale));
+                    int dh = Math.max(1, (int) Math.round(finalImg.getHeight() * scale));
+                    Image scaled = finalImg.getScaledInstance(dw, dh, Image.SCALE_SMOOTH);
                     previewLabel.setText("");
                     previewLabel.setIcon(new ImageIcon(scaled));
                     sendBtn.setEnabled(true);
