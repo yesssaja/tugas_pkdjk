@@ -7,8 +7,6 @@ import com.p2pchat.view.theme.UiTheme;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
-import java.awt.datatransfer.StringSelection;
-import java.util.function.Consumer;
 
 /**
  * Tampilan 2 (Konfigurasi Node / Setting Port ZYNC) dengan tombol kembali hanya ikon.
@@ -16,7 +14,7 @@ import java.util.function.Consumer;
 public class PortSettingPanel extends JPanel {
 
     public interface SetupSubmitListener {
-        void onStartHost(String deviceName, String localPort);
+        void onStartHost(String deviceName, String hostIp, String localPort);
         void onJoinPeer(String deviceName, String localPort, String peerHost, String peerPort);
     }
 
@@ -26,7 +24,6 @@ public class PortSettingPanel extends JPanel {
     private final JPanel ipHostRow;
     private final JLabel ipHostKeyLabel;
     private final UiTheme.DarkTextField ipHostField;
-    private final UiTheme.OutlineButton copyIpBtn;
 
     private final JPanel peerPortRow;
     private final UiTheme.DarkTextField peerPortField;
@@ -40,7 +37,7 @@ public class PortSettingPanel extends JPanel {
 
     private boolean hostMode = true;
 
-    public PortSettingPanel(Runnable onBack, SetupSubmitListener submitListener, Consumer<String> onIpCopied) {
+    public PortSettingPanel(Runnable onBack, SetupSubmitListener submitListener) {
         setLayout(new BorderLayout());
         setOpaque(false);
 
@@ -68,7 +65,7 @@ public class PortSettingPanel extends JPanel {
         headingLabel.setForeground(UiTheme.DARK_TEXT);
         headingLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-        subheadingLabel = new JLabel("Konfigurasi jaringan untuk sesi P2P baru");
+        subheadingLabel = new JLabel("Masukkan IP (cek ipconfig) dan port untuk ruangan P2P baru");
         subheadingLabel.setFont(UiTheme.FONT_SMALL);
         subheadingLabel.setForeground(UiTheme.DARK_MUTED);
         subheadingLabel.setBorder(new EmptyBorder(4, 0, 16, 0));
@@ -81,21 +78,7 @@ public class PortSettingPanel extends JPanel {
         localPortField = new UiTheme.DarkTextField(String.valueOf(cfg.getDefaultLocalPort()));
         nameField = new UiTheme.DarkTextField("");
 
-        copyIpBtn = new UiTheme.OutlineButton(
-                "Salin", UiTheme.ACCENT_CYAN, UiTheme.DARK_FIELD, new Color(0x38, 0x28, 0x21), UiTheme.DARK_CARD_BORDER, 8
-        );
-        copyIpBtn.addActionListener(e -> {
-            String ip = Session.getPrimaryIp();
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(ip), null);
-            onIpCopied.accept(ip + ":" + localPortField.getText().trim());
-        });
-
-        JPanel ipRight = new JPanel(new BorderLayout(6, 0));
-        ipRight.setOpaque(false);
-        ipRight.add(ipHostField, BorderLayout.CENTER);
-        ipRight.add(copyIpBtn, BorderLayout.EAST);
-        ipHostRow = makeFormRow(ipHostKeyLabel, ipRight);
-
+        ipHostRow = makeFormRow(ipHostKeyLabel, ipHostField);
         peerPortRow = makeFormRow(makeKeyBadge("Port Peer:"), peerPortField);
         JPanel localPortRow = makeFormRow(localPortKeyLabel, localPortField);
         JPanel nameRow = makeFormRow(makeKeyBadge("Nama Anda:"), nameField);
@@ -122,7 +105,7 @@ public class PortSettingPanel extends JPanel {
             }
             setStatus(" ", false);
             if (hostMode) {
-                submitListener.onStartHost(name, localPortField.getText().trim());
+                submitListener.onStartHost(name, ipHostField.getText().trim(), localPortField.getText().trim());
             } else {
                 submitListener.onJoinPeer(
                         name,
@@ -172,11 +155,10 @@ public class PortSettingPanel extends JPanel {
 
         if (isHost) {
             headingLabel.setText("Host Node ZYNC");
-            subheadingLabel.setText("Konfigurasi jaringan untuk ruangan P2P baru");
+            subheadingLabel.setText("Masukkan IP (cek ipconfig) dan port untuk ruangan P2P baru");
             ipHostKeyLabel.setText("Alamat IP:");
             ipHostField.setText(Session.getPrimaryIp());
-            ipHostField.setEditable(false);
-            copyIpBtn.setVisible(true);
+            ipHostField.setEditable(true);
 
             peerPortRow.setVisible(false);
             localPortKeyLabel.setText("Port Node:");
@@ -190,7 +172,6 @@ public class PortSettingPanel extends JPanel {
             ipHostKeyLabel.setText("IP Host:");
             ipHostField.setText(cfg.getDefaultPeerHost());
             ipHostField.setEditable(true);
-            copyIpBtn.setVisible(false);
 
             peerPortRow.setVisible(true);
             peerPortField.setText(String.valueOf(cfg.getDefaultLocalPort()));

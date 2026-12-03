@@ -17,6 +17,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.nio.file.Files;
 import java.security.SecureRandom;
 import java.util.*;
@@ -69,6 +70,10 @@ public class ChatService implements P2PNode.PacketHandler {
     // ==================== KONTROL NODE & PEER ====================
 
     public String startNode(String rawName, String rawPort, boolean asHost) throws IllegalArgumentException, IOException {
+        return startNode(rawName, null, rawPort, asHost);
+    }
+
+    public String startNode(String rawName, String rawHostIp, String rawPort, boolean asHost) throws IllegalArgumentException, IOException {
         String name = Validator.isBlank(rawName)
                 ? "Peer-" + (new Random().nextInt(90) + 10)
                 : rawName.trim();
@@ -78,11 +83,46 @@ public class ChatService implements P2PNode.PacketHandler {
             throw new IllegalArgumentException("Port lokal harus berupa angka antara 1024 - 65535.");
         }
 
+        String effectiveIp = Session.getPrimaryIp();
+        if (asHost && !Validator.isBlank(rawHostIp)) {
+            String candidate = rawHostIp.trim();
+            if (!isValidHostOrIp(candidate)) {
+                throw new IllegalArgumentException("Alamat IP Host tidak valid. Contoh: 192.168.1.10");
+            }
+            effectiveIp = candidate;
+        }
+
         this.isHostMode = asHost;
         this.primaryHostNodeId = null;
-        Session.start(name, port);
-        node.start(Session.getNodeId(), name, port);
+        Session.start(name, port, effectiveIp);
+        node.start(Session.getNodeId(), name, effectiveIp, port);
         return name;
+    }
+
+    private static boolean isValidHostOrIp(String host) {
+        if (host == null || host.isEmpty() || host.matches(".*\\s+.*")) {
+            return false;
+        }
+        if (host.matches("^[0-9.]+$")) {
+            String[] parts = host.split("\\.", -1);
+            if (parts.length != 4) return false;
+            for (String p : parts) {
+                if (p.isEmpty() || p.length() > 3) return false;
+                try {
+                    int val = Integer.parseInt(p);
+                    if (val < 0 || val > 255) return false;
+                } catch (NumberFormatException e) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        try {
+            InetAddress.getByName(host);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public void stopNode() {

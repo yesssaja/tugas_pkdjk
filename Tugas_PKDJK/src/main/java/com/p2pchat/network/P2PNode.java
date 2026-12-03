@@ -105,6 +105,10 @@ public class P2PNode {
     }
 
     public void start(String nodeId, String name, int port) throws IOException {
+        start(nodeId, name, "", port);
+    }
+
+    public void start(String nodeId, String name, String hostIp, int port) throws IOException {
         if (running) return;
         this.myNodeId = nodeId;
         this.nodeName = name;
@@ -116,7 +120,10 @@ public class P2PNode {
 
         if (handler != null) {
             handler.onNodeStarted(port);
-            handler.onLog("Node ZYNC aktif di port " + port + " (E2EE Diffie-Hellman siap).", false);
+            String addrLabel = (hostIp != null && !hostIp.trim().isEmpty())
+                    ? (hostIp.trim() + ":" + port)
+                    : ("port " + port);
+            handler.onLog("Node ZYNC aktif di " + addrLabel + " (E2EE Diffie-Hellman siap).", false);
         }
 
         Thread acceptThread = new Thread(this::acceptLoop, "ZYNC-Accept-" + port);

@@ -7,6 +7,7 @@ import com.p2pchat.model.NotificationItem;
 import com.p2pchat.model.Peer;
 import com.p2pchat.network.P2PListener;
 import com.p2pchat.service.ChatService;
+import com.p2pchat.util.Session;
 import com.p2pchat.view.dialog.CallDialog;
 import com.p2pchat.view.dialog.ConnectPeerDialog;
 import com.p2pchat.view.dialog.JoinGroupDialog;
@@ -96,21 +97,20 @@ public class MainFrame extends JFrame implements P2PListener {
                 () -> showCard(CARD_DASHBOARD),
                 new PortSettingPanel.SetupSubmitListener() {
                     @Override
-                    public void onStartHost(String deviceName, String localPort) {
-                        if (startNode(deviceName, localPort, true)) {
+                    public void onStartHost(String deviceName, String hostIp, String localPort) {
+                        if (startNode(deviceName, hostIp, localPort, true)) {
                             showCard(CARD_CHAT_LIST);
                         }
                     }
 
                     @Override
                     public void onJoinPeer(String deviceName, String localPort, String peerHost, String peerPort) {
-                        if (startNode(deviceName, localPort, false)) {
+                        if (startNode(deviceName, null, localPort, false)) {
                             chatService.connectPeer(peerHost, peerPort, true);
                             showCard(CARD_CHAT_LIST);
                         }
                     }
-                },
-                addr -> {}
+                }
         );
         portSettingPanel.setHostMode(portHostMode);
 
@@ -373,14 +373,18 @@ public class MainFrame extends JFrame implements P2PListener {
         cardLayout.show(contentCards, card);
     }
 
-    private boolean startNode(String deviceName, String localPort, boolean asHost) {
+    private boolean startNode(String deviceName, String hostIp, String localPort, boolean asHost) {
         if (chatService.isRunning()) {
             chatService.stopNode();
         }
         try {
-            String assigned = chatService.startNode(deviceName, localPort, asHost);
-            String role = asHost ? "HOST" : "PEER";
-            headerSubtitle = assigned + " (" + role + ") • Zero-Server Yielding Network Communication";
+            String assigned = chatService.startNode(deviceName, hostIp, localPort, asHost);
+            if (asHost) {
+                headerSubtitle = assigned + " (HOST • " + Session.getHostIp() + ":" + Session.getLocalPort()
+                        + ") • Zero-Server Yielding Network Communication";
+            } else {
+                headerSubtitle = assigned + " (PEER) • Zero-Server Yielding Network Communication";
+            }
             headerPanel.setSubtitle(headerSubtitle);
             return true;
         } catch (IllegalArgumentException ex) {
